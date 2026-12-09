@@ -51,6 +51,12 @@
   .modal h2 { margin:0 0 8px; font-size:30px; }
   .modal p { color:var(--muted); margin:8px 0 20px; }
   .modal button { margin:4px; }
+  .head { position:fixed; width:clamp(50px,7vw,100px); height:auto; pointer-events:none; z-index:1;
+    animation:headFloat var(--dur,5s) ease-in-out infinite alternate; animation-delay:var(--delay,0s); }
+  @keyframes headFloat { from { transform:translate(0,0) rotate(-4deg); } to { transform:translate(var(--dx,10px),var(--dy,10px)) rotate(4deg); } }
+  #banner { position:fixed; top:50%; left:0; height:1080px; width:auto; max-width:none; transform:translate(-120%,-50%);
+    pointer-events:none; z-index:50; display:none; }
+  .app { position:relative; z-index:2; }
   @media(max-width:720px) { .layout { grid-template-columns:1fr; } .side { order:2; } header { align-items:flex-start; flex-direction:column; } }
 </style>
 </head>
@@ -107,6 +113,7 @@
   </div>
 </div>
 
+<img id="banner" src="banner.png" alt="">
 <script>
 (() => {
   const canvas = document.getElementById('game');
@@ -125,6 +132,55 @@
 
   const colors = ['#8b7bff','#53d8d0','#ffbd69','#ff7aa8','#8be28b','#72a7ff'];
   const getColor = n => colors[n % colors.length];
+
+  // ---------- Audio (files go in the same folder as this page) ----------
+  const SFX_COUNT = 4;
+  const sfxFiles = Array.from({length:SFX_COUNT}, (_,i) => `sfx${i+1}.mp3`);
+  const sfxPool = sfxFiles.map(f => { const a = new Audio(f); a.preload = 'auto'; return a; });
+  const gsfx = new Audio('gsfx.mp3'); gsfx.preload = 'auto';
+  const bsfx = new Audio('bsfx.mp3'); bsfx.loop = true; bsfx.volume = 0.4; bsfx.preload = 'auto';
+  let lastSfx = -1;
+  function playSfx() {
+    let i; do { i = Math.floor(Math.random()*SFX_COUNT); } while (i === lastSfx && SFX_COUNT > 1);
+    lastSfx = i;
+    const a = sfxPool[i].cloneNode();
+    a.play().catch(()=>{});
+  }
+  function startBgm() { try { bsfx.currentTime = 0; bsfx.play().catch(()=>{}); } catch {} }
+  function stopBgm() { bsfx.pause(); }
+
+  // ---------- Banner that crosses the screen every 10 seconds ----------
+  const bannerEl = document.getElementById('banner');
+  const BANNER_EVERY = 10, BANNER_CROSS_MS = 4000;
+  let bannerTimer = 0, bannerAnim = null;
+  function runBanner() {
+    if (!bannerEl.complete || !bannerEl.naturalWidth) return;
+    bannerEl.style.display = 'block';
+    const w = bannerEl.getBoundingClientRect().width || 540;
+    bannerAnim = bannerEl.animate([
+      {transform:'translate(' + (-w) + 'px,-50%)'},
+      {transform:'translate(' + window.innerWidth + 'px,-50%)'}
+    ], {duration:BANNER_CROSS_MS, easing:'linear'});
+    bannerAnim.onfinish = () => { bannerEl.style.display = 'none'; };
+  }
+  function stopBanner() {
+    if (bannerAnim) { bannerAnim.cancel(); bannerAnim = null; }
+    bannerEl.style.display = 'none';
+  }
+
+  // ---------- 10 heads floating around the screen (head1.png ... head10.png) ----------
+  const headSpots = [[3,4],[28,2],[58,3],[90,5],[93,32],[91,62],[88,86],[52,88],[8,84],[2,46]];
+  headSpots.forEach(([x,y],i) => {
+    const img = document.createElement('img');
+    img.className = 'head'; img.src = `head${i+1}.png`; img.alt = '';
+    img.style.left = x + '%'; img.style.top = y + '%';
+    img.style.setProperty('--dx', (Math.random()*30-15).toFixed(0) + 'px');
+    img.style.setProperty('--dy', (Math.random()*30-15).toFixed(0) + 'px');
+    img.style.setProperty('--dur', (3 + Math.random()*3).toFixed(1) + 's');
+    img.style.setProperty('--delay', (-Math.random()*4).toFixed(1) + 's');
+    img.onerror = () => img.remove();
+    document.body.appendChild(img);
+  });
 
   // Floating distraction image (put lennard.png in the same folder as this file)
   const distractImg = new Image();
@@ -216,6 +272,7 @@
     stack = [{x:W/2-105, y:baseY, w:210, h:blockH, color:'#5b608a'}];
     score = 0; placed = 0; speed = 190; perfectStreak = 0; particles = [];
     dz.x = W/2; dz.y = H/2; dz.timer = 0;
+    bannerTimer = 0; stopBanner(); startBgm();
     running = true; gameOver = false; overlay.classList.remove('show');
     spawnBlock(); updateStats(); draw();
     lastTime = performance.now();
@@ -250,6 +307,7 @@
     }
     moving.y = prev.y-blockH;
     stack.push({...moving});
+    playSfx();
     placed++;
     speed = Math.min(440, 190 + placed*6);
     updateStats();
@@ -262,6 +320,8 @@
   }
   function endGame() {
     running = false; gameOver = true; moving = null;
+    stopBgm(); stopBanner();
+    try { gsfx.currentTime = 0; gsfx.play().catch(()=>{}); } catch {}
     saveScore();
     document.getElementById('modalTitle').textContent = 'Game Over!';
     document.getElementById('modalText').textContent = `Final score: ${score}. ${score > 0 ? 'Can you beat it?' : 'Try another run!'}`;
@@ -303,6 +363,8 @@
       particles.forEach(p=>{p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=300*dt;p.life-=dt;});
       particles=particles.filter(p=>p.life>0);
       updateDistraction(dt);
+      bannerTimer += dt;
+      if (bannerTimer >= BANNER_EVERY) { bannerTimer = 0; runBanner(); }
       draw();
     }
     requestAnimationFrame(loop);
