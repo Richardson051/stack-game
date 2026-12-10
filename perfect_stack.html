@@ -41,11 +41,13 @@
   ol::-webkit-scrollbar-track { background:#11152b; border-radius:8px; }
   ol::-webkit-scrollbar-thumb { background:#41466d; border-radius:8px; }
   ol { scrollbar-width:thin; scrollbar-color:#41466d #11152b; }
-  li { padding:8px 0; border-bottom:1px solid #303553; color:var(--muted); word-break:break-word; }
-  li span { float:right; color:var(--text); font-weight:700; margin-left:8px; }
+  li { display:flex; align-items:center; gap:8px; padding:8px 0; border-bottom:1px solid #303553; color:var(--muted); word-break:break-word; }
+  li .nm { flex:1; min-width:0; }
+  li .x { padding:2px 8px; font-size:13px; line-height:1.3; background:transparent; color:var(--danger); border:1px solid var(--danger); border-radius:8px; flex-shrink:0; }
+  li .sc { color:var(--text); font-weight:700; }
   .empty { color:var(--muted); font-size:13px; }
   .side-foot { margin-top:18px; font-size:12px; color:var(--muted); line-height:1.5; }
-  .overlay { position:fixed; inset:0; display:none; place-items:center; padding:20px; background:#080a18b8; }
+  .overlay { position:fixed; inset:0; z-index:1000; display:none; place-items:center; padding:20px; background:#080a18b8; }
   .overlay.show { display:grid; }
   .modal { width:min(380px,100%); text-align:center; background:#202443; border:1px solid #454a76; border-radius:18px; padding:26px; box-shadow:0 20px 80px #0008; }
   .modal h2 { margin:0 0 8px; font-size:30px; }
@@ -113,7 +115,7 @@
   </div>
 </div>
 
-<img id="banner" src="banner.png" alt="">
+<img id="banner" src="banner1.png" alt="">
 <script>
 (() => {
   const canvas = document.getElementById('game');
@@ -149,19 +151,32 @@
   function startBgm() { try { bsfx.currentTime = 0; bsfx.play().catch(()=>{}); } catch {} }
   function stopBgm() { bsfx.pause(); }
 
-  // ---------- Banner that crosses the screen every 10 seconds ----------
+  // ---------- 5 banners (banner1.png ... banner5.png), one every 7 seconds, 2 seconds to cross ----------
   const bannerEl = document.getElementById('banner');
-  const BANNER_EVERY = 10, BANNER_CROSS_MS = 4000;
-  let bannerTimer = 0, bannerAnim = null;
+  const BANNER_FILES = ['banner1.png','banner2.png','banner3.png','banner4.png','banner5.png'];
+  BANNER_FILES.forEach(f => { const im = new Image(); im.src = f; });   // preload
+  const BANNER_EVERY = 7, BANNER_CROSS_MS = 2000;
+  let bannerTimer = 0, bannerAnim = null, bannerCount = 0;
   function runBanner() {
-    if (!bannerEl.complete || !bannerEl.naturalWidth) return;
-    bannerEl.style.display = 'block';
-    const w = bannerEl.getBoundingClientRect().width || 540;
-    bannerAnim = bannerEl.animate([
-      {transform:'translate(' + (-w) + 'px,-50%)'},
-      {transform:'translate(' + window.innerWidth + 'px,-50%)'}
-    ], {duration:BANNER_CROSS_MS, easing:'linear'});
-    bannerAnim.onfinish = () => { bannerEl.style.display = 'none'; };
+    const idx = bannerCount % BANNER_FILES.length;
+    const leftToRight = bannerCount % 2 === 0;       // alternates: left→right, right→left, ...
+    bannerCount++;
+    const show = () => {
+      if (!bannerEl.naturalWidth) return;
+      bannerEl.style.display = 'block';
+      const w = bannerEl.getBoundingClientRect().width || 540;
+      const from = leftToRight ? -w : window.innerWidth;
+      const to = leftToRight ? window.innerWidth : -w;
+      bannerAnim = bannerEl.animate([
+        {transform:'translate(' + from + 'px,-50%)'},
+        {transform:'translate(' + to + 'px,-50%)'}
+      ], {duration:BANNER_CROSS_MS, easing:'linear'});
+      bannerAnim.onfinish = () => { bannerEl.style.display = 'none'; };
+    };
+    if (bannerEl.getAttribute('src') !== BANNER_FILES[idx]) {
+      bannerEl.onload = () => { bannerEl.onload = null; show(); };
+      bannerEl.src = BANNER_FILES[idx];
+    } else show();
   }
   function stopBanner() {
     if (bannerAnim) { bannerAnim.cancel(); bannerAnim = null; }
@@ -226,6 +241,11 @@
     try { localStorage.setItem('perfectStackScores', JSON.stringify(rows)); } catch {}
     renderLeaderboard();
   }
+  function removeScore(row) {
+    const rows = getScores().filter(r => !(r.date === row.date && r.name === row.name && r.score === row.score));
+    try { localStorage.setItem('perfectStackScores', JSON.stringify(rows)); } catch {}
+    renderLeaderboard();
+  }
   function renderLeaderboard() {
     const rows = getScores();
     leaderboardEl.innerHTML = '';
@@ -238,10 +258,12 @@
     }
     rows.forEach(row => {
       const li = document.createElement('li');
-      li.textContent = row.name;
-      const span = document.createElement('span');
-      span.textContent = row.score;
-      li.appendChild(span); leaderboardEl.appendChild(li);
+      const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = row.name;
+      const sc = document.createElement('span'); sc.className = 'sc'; sc.textContent = row.score;
+      const x = document.createElement('button'); x.className = 'x'; x.textContent = '✕';
+      x.title = 'Remove ' + row.name; x.setAttribute('aria-label','Remove ' + row.name);
+      x.addEventListener('click', () => removeScore(row));
+      li.append(nm, sc, x); leaderboardEl.appendChild(li);
     });
   }
 
@@ -272,7 +294,7 @@
     stack = [{x:W/2-105, y:baseY, w:210, h:blockH, color:'#5b608a'}];
     score = 0; placed = 0; speed = 190; perfectStreak = 0; particles = [];
     dz.x = W/2; dz.y = H/2; dz.timer = 0;
-    bannerTimer = 0; stopBanner(); startBgm();
+    bannerTimer = 0; bannerCount = 0; stopBanner(); startBgm();
     running = true; gameOver = false; overlay.classList.remove('show');
     spawnBlock(); updateStats(); draw();
     lastTime = performance.now();
@@ -374,7 +396,7 @@
   document.getElementById('resetBoard').addEventListener('click',()=>confirmOverlay.classList.add('show'));
   document.getElementById('cancelReset').addEventListener('click',()=>confirmOverlay.classList.remove('show'));
   document.getElementById('confirmReset').addEventListener('click',()=>{
-    try { localStorage.removeItem('perfectStackScores'); } catch {}
+    try { localStorage.setItem('perfectStackScores', '[]'); localStorage.removeItem('perfectStackScores'); } catch {}
     confirmOverlay.classList.remove('show');
     renderLeaderboard();
   });
